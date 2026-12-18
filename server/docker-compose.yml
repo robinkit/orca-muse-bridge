@@ -1,0 +1,34 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: ntfy
+    command:
+      - serve
+    environment:
+      - TZ=Asia/Shanghai
+      - NTFY_BASE_URL=https://ntfy.example.com
+      - NTFY_BEHIND_PROXY=true
+      - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db
+      - NTFY_CACHE_DURATION=72h
+      - NTFY_AUTH_FILE=/var/lib/ntfy/user.db
+      - NTFY_AUTH_DEFAULT_ACCESS=deny-all
+      - NTFY_ENABLE_SIGNUP=false
+      - NTFY_ENABLE_LOGIN=true
+      - NTFY_ATTACHMENT_CACHE_DIR=/var/cache/ntfy/attachments
+      - NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT=500M
+      - NTFY_ATTACHMENT_FILE_SIZE_LIMIT=20M
+      - NTFY_ATTACHMENT_EXPIRY_DURATION=24h
+    volumes:
+      - /opt/docker/ntfy/cache:/var/cache/ntfy
+      - /opt/docker/ntfy/lib:/var/lib/ntfy
+      - /opt/docker/ntfy/etc:/etc/ntfy
+    ports:
+      - "127.0.0.1:2586:80"
+    networks:
+      - ntfy-net
+    restart: unless-stopped
+    mem_limit: 256m
+
+networks:
+  ntfy-net:
+    driver: bridge
