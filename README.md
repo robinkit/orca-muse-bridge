@@ -29,23 +29,31 @@ orca-muse-bridge/
 
 ## 一、整体架构
 
-```text
-┌───────────────────────────┐                      ┌──────────────────────────────┐
-│        Orca (本机)         │                      │      自托管 ntfy (VPS)       │
-│  Muse Bot                 │  1. POST 消息/附件   │  https://ntfy.example.com    │
-│  ├─ SOUL.md / SKILL.md    ├─────────────────────▶│  ├─ orca-to-muse  (去程)     │
-│  ├─ send_to_muse.mjs      │◀─────────────────────┤  ├─ muse-to-orca  (55s同步回) │
-│  └─ Webhook 自动化 (兜底) │  2. 流式60s原地等回  │  └─ orca-files    (20M/24h)  │
-└─────────────▲─────────────┘                      └──────────────┬───────────────┘
-              │                                                   │
-              │ 4. 超过55s慢任务自动走 Webhook 兜底                │ 3. 每5s轮询 + wake唤醒
-              │                                                   ▼
-              │                                    ┌──────────────────────────────┐
-              └────────────────────────────────────┤          外部 Muse           │
-                      orca-reply.sh (--file)       │  ├─ orca-watch.sh (5s Hook)  │
-                                                   │  ├─ orca-reply.sh (回话/传图) │
-                                                   │  └─ bridge.env (密钥隔离)     │
-                                                   └──────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph ORCA["Orca（本机）"]
+        BOT["Muse Bot · send_to_muse.mjs"]
+        WH["Webhook 自动化（兜底）"]
+    end
+
+    subgraph NTFY["自托管 ntfy（VPS）"]
+        IN["orca-to-muse（去程）"]
+        OUT["muse-to-orca（55s 同步回）"]
+        FILES["orca-files（≤20MB / 24h）"]
+    end
+
+    subgraph MUSE["外部 Muse"]
+        WATCH["orca-watch.sh（5s Hook 轮询）"]
+        REPLY["orca-reply.sh（回话 / 传图）"]
+    end
+
+    BOT -->|"1. POST 消息 / 附件"| IN
+    BOT -.->|"上传附件"| FILES
+    OUT -->|"2. 流式 60s 原地等回"| BOT
+    IN -->|"3. 拉取并 wake 唤醒"| WATCH
+    WATCH --> REPLY
+    REPLY -->|"4a. 55s 内直回单气泡"| OUT
+    REPLY -->|"4b. 超过 55s 走 Webhook 兜底"| WH
 ```
 
 ### 核心亮点
