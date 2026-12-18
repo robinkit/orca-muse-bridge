@@ -38,7 +38,7 @@ source "$ENV_FILE"
 
 : "${NTFY_URL:?NTFY_URL missing in $ENV_FILE}"
 : "${NTFY_TOPIC:=orca-to-muse}"
-: "${NTFY_TOKEN:?NTFY_TOKEN missing in $ENV_FILE}"
+: "${NTFY_TOKEN:=}"
 
 LOCK_FILE="$STATE_DIR/orca-watch.lock"
 CURSOR_FILE="$STATE_DIR/last_ntfy_id"
@@ -66,12 +66,17 @@ if [ -f "$CURSOR_FILE" ]; then
   fi
 fi
 
+CURL_AUTH_ARGS=()
+if [ -n "${NTFY_TOKEN}" ]; then
+  CURL_AUTH_ARGS=(-H "Authorization: Bearer ${NTFY_TOKEN}")
+fi
+
 RAW_NDJSON=$(curl -sS --max-time 15 \
-  -H "Authorization: Bearer ${NTFY_TOKEN}" \
+  "${CURL_AUTH_ARGS[@]}" \
   "${NTFY_URL%/}/${NTFY_TOPIC}/json?poll=1&since=${SINCE}" || true)
 
 TOTAL_PENDING=$(python3 - "$RAW_NDJSON" "$PENDING_FILE" "$CURSOR_FILE" "$INBOX_FILES_DIR" "$NTFY_TOKEN" <<'PY'
-import json, os, re, subprocess, sys, tempfile
+import json, os, re, sys, tempfile, urllib.request
 
 raw, pending_path, cursor_path, inbox_dir, token = sys.argv[1:6]
 existing = []
@@ -125,8 +130,13 @@ for line in raw.splitlines():
         fname = safe_name(att.get("name") or f"file_{idx}")
         dest = os.path.join(inbox_dir, f"{mid}_{fname}")
         try:
+            import subprocess
+            cmd = ["curl", "-fsSL", "--max-time", "30"]
+            if token:
+                cmd += ["-H", f"Authorization: Bearer {token}"]
+            cmd += ["-o", dest, url]
             subprocess.run(
-                ["curl", "-fsSL", "--max-time", "30", "-H", f"Authorization: Bearer {token}", "-o", dest, url],
+                cmd,
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
             local_files.append(dest)

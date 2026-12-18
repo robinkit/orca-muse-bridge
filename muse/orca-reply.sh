@@ -12,8 +12,15 @@ mkdir -p "$STATE_DIR"
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 : "${NTFY_URL:?NTFY_URL missing in $ENV_FILE}"
-: "${NTFY_TOKEN:?NTFY_TOKEN missing in $ENV_FILE}"
+: "${NTFY_REPLY_TOPIC:=muse-to-orca}"
+: "${NTFY_FILES_TOPIC:=orca-files}"
+: "${NTFY_TOKEN:=}"
 : "${ORCA_WEBHOOK_URL:?ORCA_WEBHOOK_URL missing in $ENV_FILE}"
+
+CURL_AUTH_ARGS=()
+if [ -n "${NTFY_TOKEN}" ]; then
+  CURL_AUTH_ARGS=(-H "Authorization: Bearer ${NTFY_TOKEN}")
+fi
 
 REPLY_TO=""
 REPLY_AGENT_MSG_ID=""
@@ -49,11 +56,11 @@ if [ "${#FILES[@]}" -gt 0 ]; then
     orig_name=$(basename "$fpath")
     safe_hdr=$(python3 -c 'import pathlib,re,sys; p=pathlib.Path(sys.argv[1]); s=re.sub(r"[^A-Za-z0-9._-]+","_",p.stem).strip("_") or "file"; e=re.sub(r"[^A-Za-z0-9.]+","",p.suffix)[:12]; print(f"{s[:48]}{e}")' "$orig_name")
     resp_body=""
-    for topic in "orca-files" "muse-to-orca"; do
+    for topic in "${NTFY_FILES_TOPIC}" "${NTFY_REPLY_TOPIC}"; do
       tmp_resp=$(mktemp)
       code=$(curl -sS -o "$tmp_resp" -w '%{http_code}' \
         -X POST \
-        -H "Authorization: Bearer ${NTFY_TOKEN}" \
+        "${CURL_AUTH_ARGS[@]}" \
         -H "Filename: ${safe_hdr}" \
         --data-binary "@${fpath}" \
         "${NTFY_URL%/}/${topic}" || echo "000")
@@ -121,11 +128,11 @@ fi
 if [ "$USE_SYNC" -eq 1 ]; then
   HTTP_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
     -X POST \
-    -H "Authorization: Bearer ${NTFY_TOKEN}" \
+    "${CURL_AUTH_ARGS[@]}" \
     -H 'Content-Type: application/json; charset=utf-8' \
     -H 'Title: muse:reply' \
     --data-binary "$PAYLOAD" \
-    "${NTFY_URL%/}/muse-to-orca")
+    "${NTFY_URL%/}/${NTFY_REPLY_TOPIC}")
   if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
     echo "$KEY" >> "$LEDGER_FILE"
     echo "SENT_SYNC_OK:$HTTP_CODE:$KEY"

@@ -73,19 +73,23 @@ function asciiHeaderFilename(name) {
   return `${stem.slice(0, 48)}${ext}`;
 }
 
-async function uploadFile(baseUrl, token, filePath) {
+function authHeaders(token, extra = {}) {
+  const headers = { "User-Agent": UA, ...extra };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+async function uploadFile(baseUrl, filesTopic, token, filePath) {
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
     throw new Error(`附件不存在: ${filePath}`);
   }
   const raw = fs.readFileSync(filePath);
   const baseName = path.basename(filePath);
-  const resp = await fetch(`${baseUrl.replace(/\/+$/, "")}/orca-files`, {
+  const resp = await fetch(`${baseUrl.replace(/\/+$/, "")}/${filesTopic.replace(/^\/+/, "")}`, {
     method: "PUT",
-    headers: {
-      Authorization: `Bearer ${token}`,
+    headers: authHeaders(token, {
       Filename: asciiHeaderFilename(baseName),
-      "User-Agent": UA,
-    },
+    }),
     body: raw,
     signal: AbortSignal.timeout(60_000),
   });
@@ -117,10 +121,7 @@ async function downloadAttachments(attachments, token, msgId, downloadDir) {
     const dest = path.join(downloadDir, `${msgId}_${name}`);
     const resp = await fetch(att.url, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "User-Agent": UA,
-      },
+      headers: authHeaders(token),
       signal: AbortSignal.timeout(60_000),
     });
     if (!resp.ok) {
@@ -137,9 +138,9 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitForReply(baseUrl, token, msgId, sinceTs, waitSeconds) {
+async function waitForReply(baseUrl, replyTopic, token, msgId, sinceTs, waitSeconds) {
   const deadline = Date.now() + waitSeconds * 1000;
-  const replyUrl = `${baseUrl.replace(/\/+$/, "")}/muse-to-orca/json?since=${sinceTs}`;
+  const replyUrl = `${baseUrl.replace(/\/+$/, "")}/${replyTopic.replace(/^\/+/, "")}/json?since=${sinceTs}`;
 
   while (Date.now() < deadline) {
     const remainingMs = Math.max(2000, deadline - Date.now());
@@ -150,10 +151,7 @@ async function waitForReply(baseUrl, token, msgId, sinceTs, waitSeconds) {
     try {
       const resp = await fetch(replyUrl, {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "User-Agent": UA,
-        },
+        headers: authHeaders(token),
         signal: controller.signal,
       });
       if (!resp.ok || !resp.body) {
@@ -242,14 +240,16 @@ async function main() {
   const env = loadEnv(values["env-file"]);
   const baseUrl = (env.NTFY_URL || "").replace(/\/+$/, "");
   const topic = (env.NTFY_TOPIC || "orca-to-muse").replace(/^\/+/, "");
-  const token = env.NTFY_TOKEN || "";
-  if (!baseUrl || !token) {
-    throw new Error("凭据文件缺少 NTFY_URL 或 NTFY_TOKEN");
+  const replyTopic = (env.NTFY_REPLY_TOPIC || "muse-to-orca").replace(/^\/+/, "");
+  const filesTopic = (env.NTFY_FILES_TOPIC || "orca-files").replace(/^\/+/, "");
+  const token = (env.NTFY_TOKEN || "").trim();
+  if (!baseUrl) {
+    throw new Error("凭据文件缺少 NTFY_URL");
   }
 
   const uploaded = [];
   for (const fp of files) {
-    uploaded.push(await uploadFile(baseUrl, token, fp));
+    uploaded.push(await uploadFile(baseUrl, filesTopic, token, fp));
   }
 
   const nowTs = Math.floor(Date.now() / 1000);
@@ -266,12 +266,10 @@ async function main() {
 
   const pubResp = await fetch(`${baseUrl}/${topic}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
+    headers: authHeaders(token, {
       "Content-Type": "application/json; charset=utf-8",
       Title: "orca:message",
-      "User-Agent": UA,
-    },
+    }),
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(20_000),
   });
@@ -283,7 +281,7 @@ async function main() {
   const ntfyId = pubRes?.id || null;
 
   if (waitSeconds > 0) {
-    const replyPayload = await waitForReply(baseUrl, token, msgId, nowTs - 2, waitSeconds);
+    const replyPayload = await waitForReply(baseUrl, replyTopic, token, msgId, nowTs - 2, waitSeconds);
     if (replyPayload !== null) {
       const savedFiles = await downloadAttachments(
         replyPayload.attachments || [],

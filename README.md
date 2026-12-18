@@ -74,7 +74,19 @@ flowchart LR
 
 ## 三、部署步骤
 
-### 第一步：在服务器部署自托管 `ntfy`
+### 第一步：选择中转通道（自建 `ntfy` 或零 VPS 公共 `ntfy.sh`）
+
+#### 方式 A：零 VPS 快速体验（使用官方免费 `https://ntfy.sh`）
+如果你没有 VPS，可以直接跳过服务器部署，生成 3 个高熵随机 Topic 名（把密钥藏进 Topic 名里，不填 `NTFY_TOKEN`），写进本机 `~/.ssh/orca-muse-ntfy.env` 和 Muse 侧 `bridge.env`：
+```bash
+NTFY_URL=https://ntfy.sh
+NTFY_TOPIC=om-in-<32位随机字符>
+NTFY_REPLY_TOPIC=om-out-<32位随机字符>
+NTFY_FILES_TOPIC=om-files-<32位随机字符>
+```
+> 注意：公共 `ntfy.sh` 免费版单文件上限 **15MB**（3 小时过期）且无密码鉴权，仅适合日常尝鲜，不建议传输敏感隐私内容。
+
+#### 方式 B：自托管 `ntfy`（推荐，20MB/24h + 私有 Token 鉴权）
 
 1. 将 [server/docker-compose.yml](server/docker-compose.yml) 复制到服务器 `/opt/docker/ntfy/docker-compose.yml`，把其中的 `ntfy.example.com` 改为你的实际域名。
 2. 启动容器并生成最小权限 Token：
